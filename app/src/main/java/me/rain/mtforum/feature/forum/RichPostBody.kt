@@ -110,10 +110,12 @@ fun RichPostBody(
                 "hide", "free" -> {
                     val raw = ContentParser.clean(section.node.text())
                     // After a reply the server returns the real body but keeps the
-                    // lock container. Only treat it as locked while the text is
-                    // still the prompt, otherwise the notice hides the links.
+                    // lock container. A real body carries links, images or a sizeable
+                    // amount of text; the prompt itself is a short sentence.
+                    val hasBody = raw.length > 80 ||
+                        section.node.selectFirst("a[href], img") != null
                     val notice = when {
-                        section.kind != "hide" -> null
+                        section.kind != "hide" || hasBody -> null
                         ("回复" in raw || "登录" in raw || "购买" in raw) &&
                             ("隐藏" in raw || "可见" in raw) -> when {
                             "回复" in raw -> "回复后可见"
