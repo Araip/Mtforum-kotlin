@@ -34,9 +34,14 @@ object ContentParser {
 
     fun absolute(raw: String, page: String = base): String? {
         val decoded = raw.trim().replace("&amp;", "&")
-        val value = if (decoded.startsWith("$base/https://")) decoded.removePrefix("$base/") else decoded
+        var value = if (decoded.startsWith("$base/https://")) decoded.removePrefix("$base/") else decoded
         if (value.isBlank() || value.startsWith("#") || value.startsWith("javascript:", true))
             return null
+        // Discuz sometimes keeps "www.example.com" as the href verbatim. Resolving that
+        // against the board would yield https://bbs.binmt.cc/www.example.com.
+        if (Regex("""^www\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(value)
+        ) value = "https://$value"
         val url = page.toHttpUrlOrNull()?.resolve(value) ?: return null
         // Old posts often link with plain http. Keep external http links (the system
         // browser can still open them) and upgrade the forum's own links to https.

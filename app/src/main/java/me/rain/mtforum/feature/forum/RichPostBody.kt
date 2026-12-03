@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
@@ -195,16 +196,30 @@ internal fun LinkText(
         }
     }
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val currentOpen by rememberUpdatedState(onOpen)
     val tap =
         if (links.isEmpty()) Modifier
         else Modifier.pointerInput(links) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
-                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var up: PointerInputChange? = null
+                // The body lives inside a SelectionContainer, which can consume the
+                // up event and make waitForUpOrCancellation() bail out without a
+                // word. Track the release ourselves so a tap is never swallowed.
+                while (up == null) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.changedToUp()) up = change
+                    else if (!change.pressed) break
+                }
+                val release = up ?: return@awaitEachGesture
+                if ((release.position - down.position).getDistance() >
+                    viewConfiguration.touchSlop * 1.4f
+                ) return@awaitEachGesture
                 val result = layout ?: return@awaitEachGesture
-                val offset = result.getOffsetForPosition(up.position)
+                val offset = result.getOffsetForPosition(release.position)
                 val hit = links.firstOrNull { offset >= it.start && offset < it.end }
-                if (hit != null) onOpen(hit.label.ifBlank { "链接" }, hit.url)
+                if (hit != null) currentOpen(hit.label.ifBlank { "链接" }, hit.url)
             }
         }
     BasicText(
@@ -297,7 +312,48 @@ internal fun annotated(node: Node, onOpen: (String, String) -> Unit): AnnotatedS
         val start = value.text.indexOfFirst { !it.isWhitespace() }
         if (start < 0) AnnotatedString("")
         else value.subSequence(start, value.text.indexOfLast { !it.isWhitespace() } + 1)
+    }.linkify()
+
+/**
+ * Discuz only emits `<a>` for a URL when the poster used the `[url]` tag or the
+ * board still has auto-linking enabled. Pasted addresses therefore reach the
+ * body as ordinary text: no colour, nothing to tap. Detect them here so every
+ * visible address looks and behaves like a link.
+ */
+private val bareUrl = Regex(
+    """(?i)(?<![A-Za-z0-9_/@.])(?:(?:https?://)|(?:www\.))[^\s<>"'“”‘’\u3000，。；：！？、（）【】《》「」\[\]]+"""
+)
+
+private const val UrlTail = ".,;:!?)]}>'\"、。"
+
+private fun AnnotatedString.linkify(): AnnotatedString {
+    if (text.isEmpty()) return this
+    val taken = getLinkAnnotations(0, length).map { it.start until it.end }
+    val builder = AnnotatedString.Builder(this)
+    var changed = false
+    bareUrl.findAll(text).forEach { match ->
+        var start = match.range.first
+        var end = match.range.last + 1
+        while (end > start && text[end - 1] in UrlTail) end--
+        if (end - start < 8) return@forEach
+        // Never stack a second annotation on text that is already a real <a>.
+        if (taken.any { start <= it.last && end > it.first }) return@forEach
+        val label = text.substring(start, end)
+        val url = if (label.startsWith("www.", ignoreCase = true)) "https://$label" else label
+        builder.addLink(
+            LinkAnnotation.Clickable(
+                tag = url,
+                styles = TextLinkStyles(LinkStyle),
+                linkInteractionListener = null,
+            ),
+            start,
+            end,
+        )
+        builder.addStyle(LinkStyle, start, end)
+        changed = true
     }
+    return if (changed) builder.toAnnotatedString() else this
+}
 
 /** Maps the inline tags and CSS emitted by Discuz onto Compose text spans. */
 private fun spanStyleOf(element: Element): SpanStyle? {
