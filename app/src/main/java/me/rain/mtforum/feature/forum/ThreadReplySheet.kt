@@ -184,9 +184,13 @@ internal fun ThreadReplySheet(
         val submitButton = active.submits.firstOrNull {
             it.name.contains("reply", ignoreCase = true) || it.label.contains("回复")
         } ?: active.submits.firstOrNull() ?: RemoteSubmit("回复", "replysubmit", "yes")
+        // Flip the guard before launching: a launch() only runs on the next
+        // dispatch, so two taps in the same frame both passed the check and
+        // posted twice (the second attempt usually failed and looked like the
+        // button "did nothing").
+        submitting = true
+        failure = null
         scope.launch {
-            submitting = true
-            failure = null
             try {
                 val data = active.fields.mapIndexedNotNull { index, field ->
                     when (field.type) {
@@ -588,15 +592,30 @@ internal fun ThreadReplySheet(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Button(
-                        onClick = { if (form == null) reload++ else send() },
+                        onClick = submit@{
+                            if (submitting) return@submit
+                            if (form == null) reload++ else send()
+                        },
                         minHeight = 40.dp,
-                        enabled = !submitting && (form == null && !loading ||
+                        // Keep the primary look while sending so the spinner stays
+                        // readable; the guard above already swallows extra taps.
+                        enabled = submitting || (form == null && !loading ||
                             form != null && messageIndex >= 0 &&
                             messageDraft.isNotBlank()),
                         colors = ButtonDefaults.buttonColorsPrimary(),
                         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                     ) {
-                        if (submitting) CircularProgressIndicator(size = 18.dp)
+                        if (submitting) Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            CircularProgressIndicator(size = 16.dp)
+                            Text(
+                                "发送中…", fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                            )
+                        }
                         else Text(
                             if (form == null && !loading) "重试" else "发布", fontSize = 14.sp,
                             color = if (form != null && !submitting && messageDraft.isNotBlank())

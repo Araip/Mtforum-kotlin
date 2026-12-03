@@ -107,23 +107,41 @@ fun RichPostBody(
                         )
                     }
                 }
-                "hide", "free" -> Column(
-                    Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    BasicText(if (section.kind == "hide") {
-                        val prompt = section.node.text()
-                        when {
-                            "回复" in prompt && ("隐藏" in prompt || "可见" in prompt) -> "回复后可见"
-                            "登录" in prompt && ("隐藏" in prompt || "可见" in prompt) -> "登录后可见"
-                            "购买" in prompt && ("隐藏" in prompt || "可见" in prompt) -> "购买后可见"
-                            else -> "隐藏内容"
+                "hide", "free" -> {
+                    val raw = ContentParser.clean(section.node.text())
+                    // After a reply the server returns the real body but keeps the
+                    // lock container. Only treat it as locked while the text is
+                    // still the prompt, otherwise the notice hides the links.
+                    val notice = when {
+                        section.kind != "hide" -> null
+                        ("回复" in raw || "登录" in raw || "购买" in raw) &&
+                            ("隐藏" in raw || "可见" in raw) -> when {
+                            "回复" in raw -> "回复后可见"
+                            "登录" in raw -> "登录后可见"
+                            else -> "购买后可见"
                         }
-                    } else "免费内容",
-                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary))
-                    RichPostBody(section.node.html(), safeOpen, compact = true, quoteDepth = quoteDepth)
+                        else -> null
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (notice != null) {
+                            BasicText(
+                                notice,
+                                style = TextStyle(
+                                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                ),
+                            )
+                        } else {
+                            RichPostBody(
+                                section.node.html(), safeOpen,
+                                compact = true, quoteDepth = quoteDepth,
+                            )
+                        }
+                    }
                 }
                 "attachment" -> PostAttachmentCard(section.node, section.link, safeOpen)
                 "divider" -> Spacer(Modifier.fillMaxWidth().height(1.dp)
