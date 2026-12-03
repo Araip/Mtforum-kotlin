@@ -38,8 +38,14 @@ object ContentParser {
         if (value.isBlank() || value.startsWith("#") || value.startsWith("javascript:", true))
             return null
         val url = page.toHttpUrlOrNull()?.resolve(value) ?: return null
-        return url.takeIf { it.scheme == "https" && it.username.isEmpty() && it.password.isEmpty() }
-            ?.toString()
+        // Old posts often link with plain http. Keep external http links (the system
+        // browser can still open them) and upgrade the forum's own links to https.
+        val secure = if (url.scheme == "http" && url.host == ForumRepository.Host)
+            url.newBuilder().scheme("https").build() else url
+        return secure.takeIf {
+            (it.scheme == "https" || it.scheme == "http") &&
+                it.username.isEmpty() && it.password.isEmpty()
+        }?.toString()
     }
 
     fun isMutationUrl(url: String): Boolean {

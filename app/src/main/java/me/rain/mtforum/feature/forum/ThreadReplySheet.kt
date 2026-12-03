@@ -59,6 +59,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** A reply editor belongs to the current thread; it must never create a navigation route. */
 internal data class ThreadReplyTarget(val url: String, val author: String?)
 
+/** Quick phrases for the reply editor. They only fill the box, never send. */
+private val ReplyTemplates = listOf(
+    "感谢分享",
+    "谢谢分享",
+    "感谢楼主分享",
+    "支持一下",
+    "学习了，感谢分享",
+    "谢谢大佬，辛苦了",
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ThreadReplySheet(
@@ -112,6 +122,8 @@ internal fun ThreadReplySheet(
     val messageIndex = form?.fields?.indexOfFirst { it.key == "message" } ?: -1
     var showExtras by remember(target.url) { mutableStateOf(false) }
     var showSmileys by remember(target.url) { mutableStateOf(false) }
+    // One-tap phrases: they only fill the editor, sending stays a deliberate action.
+    var showTemplates by remember(target.url) { mutableStateOf(false) }
     var expanded by remember(target.url) { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -282,6 +294,7 @@ internal fun ThreadReplySheet(
             val preferredHeight by animateDpAsState(
                 targetValue = when {
                     showSmileys -> 462.dp
+                    showTemplates -> 318.dp
                     imeStarting -> 224.dp
                     expanded || showExtras -> 420.dp
                     else -> 248.dp
@@ -495,11 +508,48 @@ internal fun ThreadReplySheet(
                         }
                     }
                 }
+                if (showTemplates) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 38.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ReplyTemplates.forEach { phrase ->
+                            Text(
+                                phrase,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MiuixTheme.colorScheme.background)
+                                    .clickable(enabled = !submitting) {
+                                        inlineDraft.insertText(phrase)
+                                        focusRequester.requestFocus()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Text(
+                        if (showTemplates) "收起模板" else "模板",
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = !submitting) {
+                                showTemplates = !showTemplates
+                                if (showTemplates) {
+                                    showSmileys = false
+                                    focusRequester.requestFocus()
+                                    keyboard?.show()
+                                }
+                            }.padding(horizontal = 6.dp, vertical = 9.dp),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                    )
                     Text(
                         if (showSmileys) "收起表情" else "表情",
                         modifier = Modifier.clip(RoundedCornerShape(12.dp))
@@ -508,28 +558,33 @@ internal fun ThreadReplySheet(
                                 if (showSmileys) {
                                     showExtras = false
                                     expanded = false
+                                    showTemplates = false
                                     keyboard?.hide()
                                     focusManager.clearFocus()
                                 } else {
                                     focusRequester.requestFocus()
                                     keyboard?.show()
                                 }
-                            }.padding(horizontal = 8.dp, vertical = 9.dp),
+                            }.padding(horizontal = 6.dp, vertical = 9.dp),
                         fontSize = 13.sp,
+                        maxLines = 1,
                     )
                     if (form?.upload != null) {
                         Text(
                             "添加图片",
                             modifier = Modifier.clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = !submitting) { imagePicker.launch("image/*") }
-                                .padding(horizontal = 8.dp, vertical = 9.dp),
+                                .padding(horizontal = 6.dp, vertical = 9.dp),
                             fontSize = 13.sp,
+                            maxLines = 1,
                         )
                     }
                     Text(
                         if (form == null) "准备中…" else "${messageDraft.length} 字",
                         modifier = Modifier.weight(1f),
                         fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Button(

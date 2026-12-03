@@ -2,6 +2,7 @@ package me.rain.mtforum.feature.forum
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -79,6 +81,7 @@ fun TopicsScreen(
     refreshToken: Int = 0,
     onCompose: (() -> Unit)? = null,
     onOpen: (String, String) -> Unit,
+    scrollToTopToken: Int = 0,
 ) {
     var boardTopics by remember(url, sessionKey) { mutableStateOf<List<Topic>>(emptyList()) }
     var boardNext by remember(url, sessionKey) { mutableStateOf<String?>(null) }
@@ -103,6 +106,13 @@ fun TopicsScreen(
     var loadMoreJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val scroll = rememberLazyListState()
+
+    // Double-tapping the navigation bar asks the visible list to jump back to the top.
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0 && scroll.layoutInfo.totalItemsCount > 0) {
+            scroll.animateScrollToItem(0)
+        }
+    }
 
     LaunchedEffect(url, home, selectedMask, refresh, sessionKey, repository) {
         // Re-selecting a fully cached combination should not trigger a loading flash.
@@ -206,16 +216,27 @@ fun TopicsScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        PageHeader(title, onBack) {
-            if (home) {
-                GuideFeedSelector(selectedMask) { index ->
-                    loadMoreJob?.cancel()
-                    selectedMask = 1 shl index
+        // Double-tapping the header is the customary shortcut back to the first post.
+        Box(
+            Modifier.fillMaxWidth().pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = {
+                    if (scroll.layoutInfo.totalItemsCount > 0) {
+                        scope.launch { scroll.animateScrollToItem(0) }
+                    }
+                })
+            },
+        ) {
+            PageHeader(title, onBack) {
+                if (home) {
+                    GuideFeedSelector(selectedMask) { index ->
+                        loadMoreJob?.cancel()
+                        selectedMask = 1 shl index
+                    }
                 }
+                ToolIcon(MiuixIcons.Useful.Search, "搜索", onClick = onSearch)
+                if (onCompose != null) ToolIcon(MiuixIcons.Useful.Edit, "发帖", onClick = onCompose)
+                ToolIcon(MiuixIcons.Useful.Refresh, "刷新", !loading && !loadingMore) { reload() }
             }
-            ToolIcon(MiuixIcons.Useful.Search, "搜索", onClick = onSearch)
-            if (onCompose != null) ToolIcon(MiuixIcons.Useful.Edit, "发帖", onClick = onCompose)
-            ToolIcon(MiuixIcons.Useful.Refresh, "刷新", !loading && !loadingMore) { reload() }
         }
         if (loading && topics.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {

@@ -4,6 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
@@ -127,7 +131,7 @@ fun RichPostBody(
                 "table" -> PostTable(section.node, safeOpen)
                 else ->
                     SelectionContainer {
-                        RichText(
+                        LinkText(
                             text = text,
                             emojis = emojis,
                             modifier = Modifier.fillMaxWidth(),
@@ -138,6 +142,7 @@ fun RichPostBody(
                                     color = color,
                                     textAlign = section.align.toTextAlign(),
                                 ),
+                            onOpen = safeOpen,
                         )
                     }
             }
@@ -158,11 +163,12 @@ private fun String?.toTextAlign(): TextAlign =
     }
 
 @Composable
-private fun RichText(
+internal fun LinkText(
     text: AnnotatedString,
     emojis: List<String>,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     style: TextStyle,
+    onOpen: (String, String) -> Unit,
 ) {
     val emojiSize: TextUnit = (style.fontSize.value * 1.17f).sp
     val inline =
@@ -179,8 +185,44 @@ private fun RichText(
                     }
                 }
         }
-    BasicText(text, modifier, style = style, inlineContent = inline)
+    // Compose's built-in link taps are unreliable inside SelectionContainer, which is
+    // exactly how post bodies are rendered here. Resolve the tap against the laid-out
+    // text instead, so every run marked as a link is genuinely clickable.
+    val links = remember(text) {
+        text.getLinkAnnotations(0, text.length).mapNotNull { range ->
+            val url = (range.item as? LinkAnnotation.Clickable)?.tag ?: return@mapNotNull null
+            TextLink(range.start, range.end, url, text.text.substring(range.start, range.end))
+        }
+    }
+    var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val tap =
+        if (links.isEmpty()) Modifier
+        else Modifier.pointerInput(links) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                val result = layout ?: return@awaitEachGesture
+                val offset = result.getOffsetForPosition(up.position)
+                val hit = links.firstOrNull { offset >= it.start && offset < it.end }
+                if (hit != null) onOpen(hit.label.ifBlank { "链接" }, hit.url)
+            }
+        }
+    BasicText(
+        text = text,
+        modifier = modifier.then(tap),
+        style = style,
+        inlineContent = inline,
+        onTextLayout = { layout = it },
+    )
 }
+
+private data class TextLink(val start: Int, val end: Int, val url: String, val label: String)
+
+/** Post links must look like links even when the author set a custom colour. */
+private val LinkStyle = SpanStyle(
+    color = Color(0xFF3D8BFF),
+    textDecoration = TextDecoration.Underline,
+)
 
 @Composable
 private fun PostImage(url: String, onOpen: (String, String) -> Unit, linkedUrl: String? = null) {
@@ -232,16 +274,20 @@ internal fun annotated(node: Node, onOpen: (String, String) -> Unit): AnnotatedS
             val span = spanStyleOf(n)
             if (link != null)
                 pushLink(
+                    // The tap is resolved by LinkText against the text layout, so the
+                    // annotation only carries the destination and the blue style.
                     LinkAnnotation.Clickable(
-                        link,
-                        styles =
-                            TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)),
-                        linkInteractionListener = { onOpen(n.text(), link) },
+                        tag = link,
+                        styles = TextLinkStyles(LinkStyle),
+                        linkInteractionListener = null,
                     )
                 )
             if (span != null) pushStyle(span)
+            // Push the link style last so an author colour inside <a> cannot hide it.
+            if (link != null) pushStyle(LinkStyle)
             if (tag == "li") append("• ")
             n.childNodes().forEach(::walk)
+            if (link != null) pop()
             if (span != null) pop()
             if (link != null) pop()
             if (tag in listOf("p", "li", "div")) line()

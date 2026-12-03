@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -95,8 +94,9 @@ internal fun PostTable(table: Element, onOpen: (String, String) -> Unit) {
                                 AsyncImage(img, null, Modifier.fillMaxWidth().heightIn(max = 160.dp), contentScale = ContentScale.Fit)
                             }
                             SelectionContainer {
-                                BasicText(
-                                    annotated(spec.cell) { title, url -> onOpen(title, url) },
+                                LinkText(
+                                    text = annotated(spec.cell) { _, _ -> },
+                                    emojis = emptyList(),
                                     style = TextStyle(
                                         fontSize = 14.sp, lineHeight = 21.sp,
                                         color = colors.onSurface,
@@ -107,6 +107,7 @@ internal fun PostTable(table: Element, onOpen: (String, String) -> Unit) {
                                             else -> TextAlign.Start
                                         },
                                     ),
+                                    onOpen = onOpen,
                                 )
                             }
                         }

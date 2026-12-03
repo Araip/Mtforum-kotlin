@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -93,6 +96,8 @@ fun HomeScreen(account: AccountViewModel = viewModel()) {
     val visitedTabs = remember { mutableStateListOf(0) }
     val refreshRequests = remember { mutableStateMapOf<String, Int>() }
     var navigating by remember { mutableStateOf(false) }
+    // Bumped on a double tap of the navigation bar; the tab list scrolls back to the top.
+    val topTokens = remember { mutableStateMapOf<Int, Int>() }
     LaunchedEffect(selected) {
         if (selected !in visitedTabs) visitedTabs.add(selected)
     }
@@ -146,54 +151,72 @@ fun HomeScreen(account: AccountViewModel = viewModel()) {
             return
         }
         val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return
-        if (parsed.scheme != "https") return
-        val image =
-            title == "图片" ||
-                Regex("""\.(?:png|jpe?g|gif|webp)(?:[?].*)?$""", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(url)
-        if (image && parsed.host in ForumMedia.Hosts) {
-            push("image", title, url)
-            return
-        }
-        if (
-            parsed.host == ForumRepository.Host &&
-                (parsed.getQueryParameter("mod") == "attachment" ||
-                    parsed.path.orEmpty().contains("attachment.php"))
-        ) {
-            push("download", title, url)
-            return
-        }
-        if (parsed.host != ForumRepository.Host) {
+        val scheme = parsed.scheme?.lowercase().orEmpty()
+        if (scheme.isBlank()) return
+        if (scheme != "http" && scheme != "https") {
+            // magnet:, ed2k:, thunder:, weixin://, alipays:// and friends belong to
+            // their own apps; there is no in-app page for them.
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, parsed)) }
             return
         }
-        val path = parsed.path.orEmpty()
-        val isPost = parsed.getQueryParameter("mod") == "post"
+        // Forum pages are always served over https. Old posts may still carry an
+        // http link, which used to be dropped before anything could open it.
+        val target =
+            if (scheme == "http" && parsed.host == ForumRepository.Host)
+                parsed.buildUpon().scheme("https").build()
+            else parsed
+        val image =
+            title == "图片" ||
+                Regex("""\.(?:png|jpe?g|gif|webp)(?:[?].*)?$""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(target.toString())
+        if (image && target.host in ForumMedia.Hosts) {
+            push("image", title, target.toString())
+            return
+        }
+        if (
+            target.host == ForumRepository.Host &&
+                (target.getQueryParameter("mod") == "attachment" ||
+                    target.path.orEmpty().contains("attachment.php"))
+        ) {
+            push("download", title, target.toString())
+            return
+        }
+        if (target.host != ForumRepository.Host) {
+            // Hand external links to the browser; fall back to the built-in one
+            // when no browser is available so the tap is never silently lost.
+            val launched = runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, target))
+            }.isSuccess
+            if (!launched) push("web", title.ifBlank { target.host.orEmpty() }, target.toString())
+            return
+        }
+        val path = target.path.orEmpty()
+        val isPost = target.getQueryParameter("mod") == "post"
         val kind =
             when {
-                parsed.getQueryParameter("action") == "login" -> "login"
-                isPost && parsed.getQueryParameter("action") == "newthread" -> "newthread"
-                parsed.getQueryParameter("do") == "pm" &&
-                    parsed.getQueryParameter("subop") == "view" &&
-                    parsed.getQueryParameter("touid") != null -> "conversation"
-                parsed.getQueryParameter("id") == "comiis_sms:comiis_setup" -> "sms"
+                target.getQueryParameter("action") == "login" -> "login"
+                isPost && target.getQueryParameter("action") == "newthread" -> "newthread"
+                target.getQueryParameter("do") == "pm" &&
+                    target.getQueryParameter("subop") == "view" &&
+                    target.getQueryParameter("touid") != null -> "conversation"
+                target.getQueryParameter("id") == "comiis_sms:comiis_setup" -> "sms"
                 path.startsWith("/space-uid-") || path.startsWith("/space-username-") ||
-                    parsed.getQueryParameter("mod") == "space" && parsed.getQueryParameter("uid") != null &&
-                        parsed.getQueryParameter("do") in listOf(null, "profile") -> "user-space"
-                ContentParser.topicId(url) != null &&
+                    target.getQueryParameter("mod") == "space" && target.getQueryParameter("uid") != null &&
+                        target.getQueryParameter("do") in listOf(null, "profile") -> "user-space"
+                ContentParser.topicId(target.toString()) != null &&
                     !isPost &&
-                    !url.contains("nativeview=1") &&
+                    !target.toString().contains("nativeview=1") &&
                     (path.startsWith("/thread-") ||
-                        parsed.getQueryParameter("mod") == "viewthread" ||
-                        parsed.getQueryParameter("mod") == "redirect" &&
-                            parsed.getQueryParameter("goto") == "findpost") -> "thread"
-                ContentParser.forumId(url) != null &&
+                        target.getQueryParameter("mod") == "viewthread" ||
+                        target.getQueryParameter("mod") == "redirect" &&
+                            target.getQueryParameter("goto") == "findpost") -> "thread"
+                ContentParser.forumId(target.toString()) != null &&
                     !isPost &&
                     (path.startsWith("/forum-") ||
-                        parsed.getQueryParameter("mod") == "forumdisplay") -> "topics"
+                        target.getQueryParameter("mod") == "forumdisplay") -> "topics"
                 else -> "native"
             }
-        push(kind, title, url)
+        push(kind, title, target.toString())
     }
     val items =
         listOf(
@@ -263,6 +286,7 @@ fun HomeScreen(account: AccountViewModel = viewModel()) {
                                         sessionKey = state.loggedIn,
                                         onSearch = { push("search") },
                                         onOpen = ::open,
+                                        scrollToTopToken = topTokens[0] ?: 0,
                                     )
                                 1 -> CommunityScreen(account.repository, ::open)
                                 2 ->
@@ -292,6 +316,32 @@ fun HomeScreen(account: AccountViewModel = viewModel()) {
                     }
                     Box(
                         Modifier.align(Alignment.BottomCenter)
+                            // Observe presses without consuming them, so a double tap on
+                            // the bar still reaches the individual tab buttons.
+                            .pointerInput(selected) {
+                                awaitPointerEventScope {
+                                    var lastDown = 0L
+                                    var lastX = 0f
+                                    var lastY = 0f
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.type != PointerEventType.Press) continue
+                                        val change = event.changes.firstOrNull() ?: continue
+                                        val dx = change.position.x - lastX
+                                        val dy = change.position.y - lastY
+                                        if (change.uptimeMillis - lastDown <= 320L &&
+                                            dx * dx + dy * dy <= 96f * 96f
+                                        ) {
+                                            topTokens[selected] = (topTokens[selected] ?: 0) + 1
+                                            lastDown = 0L
+                                        } else {
+                                            lastDown = change.uptimeMillis
+                                            lastX = change.position.x
+                                            lastY = change.position.y
+                                        }
+                                    }
+                                }
+                            }
                             .graphicsLayer {
                                 // Transform the inset together with the bar so it disappears
                                 // below the physical screen, including gesture navigation.
