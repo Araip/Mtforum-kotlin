@@ -54,17 +54,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble debug
+      - name: Assemble release (debug certificate)
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace -PallowDebugSigning :app:assembleDebug
+          ./gradlew --no-daemon --stacktrace -PallowDebugSigning :app:assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mtforum-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: mtforum-release-apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 7
 
       - name: Unit tests
