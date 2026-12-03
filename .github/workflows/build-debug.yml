@@ -60,12 +60,12 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace -PallowDebugSigning :app:assembleDebug
 
-      - name: Unit tests
-        run: ./gradlew --no-daemon --stacktrace -PallowDebugSigning :app:testDebugUnitTest
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: mtforum-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 7
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon --stacktrace -PallowDebugSigning :app:testDebugUnitTest
