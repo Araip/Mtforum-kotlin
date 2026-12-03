@@ -35,8 +35,8 @@ android {
         applicationId = "me.rain.mtforum"
         minSdk = 33
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.5.2"
+        versionCode = 27
+        versionName = "0.5.3"
     }
 
     buildFeatures { compose = true }

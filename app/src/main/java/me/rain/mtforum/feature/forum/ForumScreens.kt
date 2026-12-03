@@ -1313,7 +1313,13 @@ fun ThreadScreen(
             onSubmitted = { result ->
                 replyTarget = null
                 feedback = result
-                refresh++
+                // Discuz unlocks hidden content on the next request. Reloading a
+                // few hundred milliseconds later avoids reading the page before
+                // the reply has been committed server-side.
+                scope.launch {
+                    delay(700)
+                    refresh++
+                }
             },
         )
     }

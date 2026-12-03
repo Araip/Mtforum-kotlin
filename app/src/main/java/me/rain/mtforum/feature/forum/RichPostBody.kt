@@ -124,6 +124,17 @@ fun RichPostBody(
                         }
                         else -> null
                     }
+                    // Strip the lock classes before the body is parsed again, so an
+                    // unlocked block cannot be classified as hidden a second time and
+                    // its links are rendered exactly like normal post text.
+                    val inner = remember(section) {
+                        section.node.clone().also { clone ->
+                            clone.removeAttr("data-hide")
+                            clone.classNames()
+                                .filter { it.contains("hide", true) || it.contains("locked", true) }
+                                .forEach { clone.removeClass(it) }
+                        }.html()
+                    }
                     Column(
                         Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface, RoundedCornerShape(12.dp))
                             .padding(14.dp),
@@ -139,7 +150,7 @@ fun RichPostBody(
                             )
                         } else {
                             RichPostBody(
-                                section.node.html(), safeOpen,
+                                inner, safeOpen,
                                 compact = true, quoteDepth = quoteDepth,
                             )
                         }
